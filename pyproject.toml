@@ -1,7 +1,7 @@
 [project]
-name = "neuro-fig1-reproducer"
+name = "fmri-forecasting"
 version = "0.1.0"
-description = "Minimal reproducer for the EMNLP methods-comparison bar plot (LLM tags vs TF-IDF / NeuroQuery / Neurosynth / Text2Brain / NeuroConText / GCLDA)."
+description = "Forecasting fMRI activation maps from neuroimaging-paper text. Benchmarks LLM-extracted task tags against TF-IDF, NeuroQuery, Neurosynth, Text2Brain, NeuroConText, and GCLDA on the NeuroStore corpus."
 requires-python = ">=3.10"
 dependencies = [
     # Core scientific stack
@@ -18,8 +18,8 @@ dependencies = [
     # Voxel-wise ridge (faster than sklearn for 28k voxels)
     "himalaya>=0.4",
     # Baselines
-    "neuroquery>=1.1",      # 03_train_baselines: pretrained NeuroQuery model
-    "nimare>=0.15",         # 03_train_baselines: GCLDA
+    "neuroquery>=1.1",      # 01_train_external_baselines: pretrained NeuroQuery model
+    "nimare>=0.15",         # 01_train_external_baselines: GCLDA
     # Text encoders for Text2Brain (SciBERT) and NeuroConText (Mistral-7B)
     "torch>=2.0",
     "transformers>=4.30",

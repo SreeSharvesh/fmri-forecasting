@@ -7,9 +7,12 @@ __pycache__/
 *.h5
 *.pth
 
-# Outputs (keep folders, ignore contents)
+# Outputs (keep folders, ignore contents — but commit the rendered headline
+# figure so it shows on GitHub via the README image embed).
 results/figures/*
 !results/figures/.gitkeep
+!results/figures/baselines_3panel.png
+!results/figures/baselines_3panel.pdf
 results/neurostore_design/
 
 # Don't commit big data — see data/README.md for download instructions

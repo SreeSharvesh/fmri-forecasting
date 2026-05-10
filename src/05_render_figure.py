@@ -1,24 +1,30 @@
 """
-3-panel baseline comparison figure (publication-quality).
+Render the headline 3-panel baseline comparison figure.
 
 Panel (a) Input: Abstract        — bar chart, mean voxel-wise Pearson r
 Panel (b) Input: Study Design    — bar chart, LLM tags (E-Net) highlighted
 Panel (c) Parameter efficiency   — log-scale, LLM tags sweep + single-point methods
 
-Reads:
-  precomputed/eval_results.json                      (default; or your own via --eval-json)
-  precomputed/sparsity_v2/cache/llm_tags_eval.json   (Panel C sweep)
-  precomputed/sparsity_v2/sweep_per_study_r.npz      (Panel C bootstrap CIs)
+Reads (defaults — bundled precomputed):
+  precomputed/eval_results.json                       eval JSON from scripts 01–03
+  precomputed/sparsity_v2/cache/llm_tags_eval.json    Panel C sweep cache
+  precomputed/sparsity_v2/sweep_per_study_r.npz       Panel C bootstrap CIs
 
 Output:
   results/figures/baselines_3panel.{png,pdf}
 
 Run:
-    # Uses bundled precomputed inputs (instant; no retraining)
-    python src/04_plot_bar.py
+    # 1. Use the bundled precomputed inputs (instant; no retraining)
+    python src/05_render_figure.py
 
-    # Render from a JSON you produced yourself by re-running 01-03:
-    python src/04_plot_bar.py --eval-json results/neurostore_design/predictions/eval_results.json
+    # 2. Render from results YOU produced via scripts 01-04 (--from-results
+    #    swaps both eval JSON and sparsity dir to the results/ tree)
+    python src/05_render_figure.py --from-results
+
+    # 3. Or point at custom paths individually
+    python src/05_render_figure.py \\
+        --eval-json   path/to/eval_results.json \\
+        --sparsity-dir path/to/sparsity_v2/
 """
 
 from __future__ import annotations
@@ -243,19 +249,38 @@ def make_paramefficiency_panel(ax, ev, per_study):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--eval-json", default=str(EVAL_JSON),
+    parser.add_argument("--eval-json", default=None,
                         help="Path to eval_results.json (default: bundled precomputed).")
+    parser.add_argument("--sparsity-dir", default=None,
+                        help="Directory holding cache/llm_tags_eval.json + sweep_per_study_r.npz "
+                             "(default: bundled precomputed/sparsity_v2/).")
+    parser.add_argument("--from-results", action="store_true",
+                        help="Shortcut: read freshly-trained outputs from results/ instead of "
+                             "the bundled precomputed/. Equivalent to passing --eval-json "
+                             "results/neurostore_design/predictions/eval_results.json + "
+                             "--sparsity-dir results/neurostore_design/sparsity_v2/.")
     parser.add_argument("--split-year", type=int, default=2020,
                         help="Subtitle text (also looks up split-suffixed sparsity dir when != 2020).")
     parser.add_argument("--out-suffix", type=str, default="",
                         help="Append to figure filename (e.g. '_split2024').")
     args = parser.parse_args()
 
-    eval_path = Path(args.eval_json)
+    if args.from_results:
+        if args.eval_json is None:
+            args.eval_json = str(ROOT / "results" / "neurostore_design"
+                                  / "predictions" / "eval_results.json")
+        if args.sparsity_dir is None:
+            args.sparsity_dir = str(ROOT / "results" / "neurostore_design" / "sparsity_v2")
+
+    eval_path = Path(args.eval_json) if args.eval_json else EVAL_JSON
     if not eval_path.exists():
         raise FileNotFoundError(f"eval json not found: {eval_path}")
 
     global SP_CACHE, PER_STUDY
+    if args.sparsity_dir:
+        sp_dir    = Path(args.sparsity_dir)
+        SP_CACHE  = sp_dir / "cache"
+        PER_STUDY = sp_dir / "sweep_per_study_r.npz"
     if args.split_year != 2020:
         sp_dir    = SP_CACHE.parent.parent / f"sparsity_v2_split{args.split_year}"
         SP_CACHE  = sp_dir / "cache"
