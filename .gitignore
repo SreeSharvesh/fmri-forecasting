@@ -2,10 +2,13 @@ __pycache__/
 *.pyc
 .venv/
 .env
+.env.local
 *.npy
 *.pkl
 *.h5
 *.pth
+*.jsonl
+*.nii.gz
 
 # Outputs (keep folders, ignore contents — but commit the rendered headline
 # figure so it shows on GitHub via the README image embed).
@@ -19,7 +22,14 @@ results/neurostore_design/
 data/neurostore/Y_brain_maps.npy
 data/neurostore/coordinates_clean.csv
 data/neurostore/corpus_metadata_enriched.csv
-data/neurostore/coordinates.csv
 data/neurostore/corpus_metadata.csv
+data/neurostore/coordinates.csv
+data/neurostore/raw_studies.jsonl
 data/neurostore/study_maps/
+data/neurostore/introductions/
+data/neurostore/preparation_stats.json
+data/neurostore/download_stats.json
 external/
+
+# Carve-out: keep mask_img.nii.gz tracked even though *.nii.gz is ignored
+!data/neuroquery/neuroquery_model/mask_img.nii.gz

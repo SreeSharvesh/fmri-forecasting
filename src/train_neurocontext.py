@@ -21,13 +21,13 @@ Pipeline:
 
 Run:
     # Full pipeline (~12-24 hours end-to-end)
-    uv run python scripts/22_neurocontext_train_eval.py
+    uv run python src/train_neurocontext.py
 
     # Skip certain stages (e.g. after interrupted run)
-    uv run python scripts/22_neurocontext_train_eval.py --skip-embeddings --skip-difumo
+    uv run python src/train_neurocontext.py --skip-embeddings --skip-difumo
 
     # Just evaluate an already-trained checkpoint
-    uv run python scripts/22_neurocontext_train_eval.py --eval-only --ckpt path/to/ckpt.pt
+    uv run python src/train_neurocontext.py --eval-only --ckpt path/to/ckpt.pt
 
 Output:
     external/neurocontext/                — cloned repo

@@ -20,13 +20,13 @@ Baselines included:
 
 Run:
     # Full pipeline (~3-5 hrs; longest parts: NeuroQuery prediction, GCLDA)
-    uv run python scripts/19_all_baselines.py
+    uv run python src/train_external_baselines.py
 
     # Run only specific baselines
-    uv run python scripts/19_all_baselines.py --only neurosynth neuroquery_abstract
+    uv run python src/train_external_baselines.py --only neurosynth neuroquery_abstract
 
     # Skip some
-    uv run python scripts/19_all_baselines.py --skip gclda text2brain_abstract
+    uv run python src/train_external_baselines.py --skip gclda text2brain_abstract
 
 Output:
     results/neurostore_design/predictions/eval_results.json  (updated in place)
@@ -577,10 +577,10 @@ def run_llm_tags_abstract(Y, pmids, meta, train_mask, test_mask):
         ans = input("  Proceed? [y/N] ").strip().lower()
         if ans != "y":
             print("  Skipped. Run later:")
-            print(f"    uv run python scripts/12_extract_tags_neurostore.py --use-abstract")
+            print(f"    uv run python src/extract_llm_tags.py --use-abstract")
             return None
         subprocess.run([
-            "uv", "run", "python", "scripts/12_extract_tags_neurostore.py",
+            "uv", "run", "python", "src/extract_llm_tags.py",
             "--use-abstract"
         ], check=True, cwd=str(ROOT))
 

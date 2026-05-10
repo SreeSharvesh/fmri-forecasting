@@ -4,15 +4,16 @@
 
 This repo benchmarks LLM-extracted task tags as a predictor of voxel-wise
 brain activation against six published baselines (TF-IDF, Neurosynth,
-NeuroQuery, Text2Brain, NeuroConText, GCLDA), on the NeuroStore corpus.
-The headline result is **LLM tags + Multi-task Elastic-Net on design-only
-study text** — an interpretable model (177 binary features) that beats
-much larger neural baselines on prediction accuracy and parameter
-efficiency.
+NeuroQuery, Text2Brain, NeuroConText, GCLDA), on the NeuroStore corpus
+(83 k studies, year ≥ 2020 test split). The headline result is **LLM tags
++ Multi-task Elastic-Net on design-only study text** — an interpretable
+model (177 binary features) that beats much larger neural baselines on
+prediction accuracy and parameter efficiency.
 
 This repo is the **artifact** for that paper. It bundles enough code +
-precomputed numbers to render the headline figure in 5 seconds, and full
-training scripts to retrain every baseline from scratch.
+precomputed numbers to render the headline figure in 5 seconds, and a
+full ten-script pipeline (data → train → figure) so anyone can rebuild
+the result end-to-end.
 
 ---
 
@@ -22,11 +23,11 @@ training scripts to retrain every baseline from scratch.
 git clone <this-repo-url> fmri-forecasting
 cd fmri-forecasting
 
-# Install dependencies (uv or pip+venv both fine; uv is recommended)
-uv sync                                   # or: pip install -e .
+# Install dependencies (uv recommended; pip+venv also fine)
+uv sync                                    # or:  pip install -e .
 
-# Render the figure from bundled precomputed eval JSON
-uv run python src/05_render_figure.py
+# Render the figure from the bundled precomputed eval JSON
+uv run python src/render_figure.py
 ```
 
 → Output appears at **`results/figures/baselines_3panel.png`** (and `.pdf`).
@@ -36,36 +37,44 @@ This output is **byte-for-byte identical** to the published figure
 
 ---
 
-## What's in this repo
+## Repo layout
 
 ```
 fmri-forecasting/
-├── README.md                            ← you are here
-├── pyproject.toml                       ← Python deps (uv-managed)
+├── README.md                                ← you are here
+├── pyproject.toml                           ← Python deps (uv-managed)
+├── .env.example                             ← template for ANTHROPIC_API_KEY (LLM scripts only)
 ├── configs/
-│   └── tag_schema.json                  ← LLM tag categories + values (v0.2 — 177 features)
+│   └── tag_schema.json                      ← LLM tag categories + values (v0.2 — 177 features)
 ├── data/
-│   ├── README.md                        ← what to put in here for retraining
-│   ├── neurostore/study_pmids.txt       ← PMID order of the Y matrix
+│   ├── README.md                            ← what to populate for retraining
+│   ├── neurostore/study_pmids.txt           ← row order for the Y matrix
 │   └── neuroquery/neuroquery_model/
-│       └── mask_img.nii.gz              ← MNI152 4 mm brain mask
+│       └── mask_img.nii.gz                  ← MNI152 4 mm brain mask
 ├── precomputed/
-│   ├── eval_results.json                ← all 25 model entries (mean_r, SE, AUC, n_test, per-study r)
+│   ├── eval_results.json                    ← all 25 baseline metrics (mean_r, SE, AUC, n_test, per-study r)
 │   └── sparsity_v2/
-│       ├── cache/llm_tags_eval.json     ← Panel C: LLM-tag sweep at k = 1, 3, 10, 30, 100, 177
-│       └── sweep_per_study_r.npz        ← Panel C: per-study r values for bootstrap CI bands
+│       ├── cache/llm_tags_eval.json         ← Panel C: LLM-tag sweep at k = 1, 3, 10, 30, 100, 177
+│       └── sweep_per_study_r.npz            ← Panel C: per-study r values for bootstrap CI bands
 ├── src/
-│   ├── 01_train_external_baselines.py   ← Mean-map · Neurosynth ·
-│   │                                       NeuroQuery (pretrained + retrained from scratch) ·
-│   │                                       Text2Brain · GCLDA · LLM tags (abstract-input)
-│   ├── 02_train_llm_tag_models.py       ← TF-IDF (abstract + design) · LLM tags Ridge ·
-│   │                                       LLM tags Elastic-Net  ← headline model
-│   ├── 03_train_neurocontext.py         ← NeuroConText (Mistral-7B + contrastive head)
-│   ├── 04_compute_sparsity_sweep.py     ← Panel C: parameter-efficiency sweep
-│   │                                       (LLM tags / TF-IDF / Neurosynth at k = 1..1000)
-│   └── 05_render_figure.py              ← Renders the 3-panel figure from eval_results.json
+│   │── ── data extraction (run first; outputs go to data/ + results/) ──
+│   ├── download_neurostore.py               ← Stage 1a: pull 83 k studies from NeuroStore API
+│   ├── download_pmc_introductions.py        ← Stage 1b: pull full-text intros from PMC OA
+│   ├── build_brain_activation_maps.py       ← Stage 1c: clean coords + build per-study CBMA Y matrix
+│   ├── rewrite_abstracts_design_only.py     ← Stage 2a: LLM rewrites stripping results from each abstract
+│   ├── extract_llm_tags.py                  ← Stage 2b: LLM extracts 177 binary tags per design rewrite
+│   ├── _tag_extraction_lib.py               ← (helper module imported by extract_llm_tags.py)
+│   │── ── training (run after data is ready) ──
+│   ├── train_external_baselines.py          ← Mean-map · Neurosynth · NeuroQuery (pretrained + retrained) ·
+│   │                                          Text2Brain · GCLDA · LLM tags (abstract-input)
+│   ├── train_llm_tag_models.py              ← TF-IDF (abstract + design) · LLM tags Ridge ·
+│   │                                          LLM tags Elastic-Net  ← headline model
+│   ├── train_neurocontext.py                ← NeuroConText (Mistral-7B + contrastive head); --use-rewrite for design
+│   ├── compute_sparsity_sweep.py            ← Panel C parameter-efficiency sweep (LLM / TF-IDF / Neurosynth at k = 1..1000)
+│   │── ── figure (run last) ──
+│   └── render_figure.py                     ← Renders the 3-panel figure from eval_results.json + sweep
 └── results/
-    └── figures/                         ← figure output goes here
+    └── figures/                             ← figure output goes here
 ```
 
 ---
@@ -80,7 +89,7 @@ of NeuroStore studies (year ≥ 2020, n ≈ 7.5–9.8 k depending on which texts
 were available for each baseline).
 
 - **(a) Input — Abstract.** 7 baselines that read full PubMed abstracts
-  (containing study results, brain-region mentions, p-values, etc.).
+  (which contain study results, brain-region mentions, p-values, etc.).
   Reference / sanity-check group.
 - **(b) Input — Study Design.** 8 baselines reading **design-only**
   rewrites (results stripped — see [Why design-only?](#why-design-only)
@@ -104,159 +113,119 @@ conceptually-meaningful task.
 
 ---
 
-## Reproducing the figure from scratch — can it be done?
+## Reproducing the figure end-to-end (no precomputed inputs)
 
-**Short answer: yes, end-to-end, but it requires the input data (~4 GB)
-which is too large for git.** See **[Step 0](#step-0--obtain-the-input-data)**.
+This is the full pipeline anyone can run from a fresh `git clone` plus an
+Anthropic API key plus a GPU. **Total wall time: ~24-40 hours, total cost:
+~$160 in API + $0-30 in GPU rental.**
 
-### Cost / time budget for full from-scratch reproduction
+The pipeline has 8 scripts in 3 stages. Run them in order; each script's
+docstring has flag-level details.
 
-| Stage | Wall time | $ | GPU |
+### Stage 1 — pull and preprocess raw data (~4 hrs, $0)
+
+| Step | Script | Wall time | Output |
 |---|---|---|---|
-| **0. Obtain inputs** (download / symlink) | 5 min – 4 hrs (depending on network) | $0 | – |
-| **1. External baselines** (`01_train_external_baselines.py`) | ~3-5 hrs | $0 | optional (CUDA speeds up himalaya RidgeCV; SciBERT for Text2Brain) |
-| **2. LLM tag + TF-IDF baselines** (`02_train_llm_tag_models.py`) | ~10-20 min | $0 | optional |
-| **3. NeuroConText** (`03_train_neurocontext.py`, both variants) | ~12-24 hrs (one A100) | $0 if you have a local GPU; ~$30 on rented A100 | required (Mistral-7B in fp16 needs ≥ 16 GB VRAM) |
-| **4. Sparsity sweep** (`04_compute_sparsity_sweep.py`) | ~30-90 min | $0 | optional |
-| **5. Render figure** (`05_render_figure.py --from-results`) | 5 sec | $0 | – |
-
-**Total wall time: ~16-30 hours.** The bottlenecks are NeuroConText
-training and the sequential NeuroQuery prediction loop. Everything except
-NeuroConText runs fine on CPU.
-
-If you want to retrain LLM tag extraction itself (i.e. starting from raw
-NeuroStore abstracts, not the precomputed `parsed_tags.csv`), add ~$160
-in Anthropic API costs and ~30 min wall time using
-`scripts/12_extract_tags_neurostore.py` from the main `neuro-benchmark`
-repo. *Most reviewers will skip this step and just symlink the
-precomputed tag CSV.*
-
----
-
-### Step 0 — obtain the input data
-
-The full data dependency is laid out in **[`data/README.md`](data/README.md)**.
-Quick summary of the 6 input files that retraining needs:
-
-| File | Size | Used by |
-|---|---|---|
-| `data/neurostore/Y_brain_maps.npy` | 3.5 GB | 01, 02, 03, 04 |
-| `data/neurostore/corpus_metadata_enriched.csv` | 282 MB | 01, 02, 03, 04 |
-| `data/neurostore/coordinates_clean.csv` | 66 MB | 01 (GCLDA only) |
-| `results/neurostore_design/rewritten_abstracts.csv` | 98 MB | 01, 02, 03, 04 |
-| `results/neurostore_design/tags/parsed_tags.csv` | 6 MB | 02, 04 |
-| `results/neurostore_design/tags_abstract/parsed_tags.csv` | 6 MB | 01 (`llm_tags_abstract` only) |
-
-**These are not in this repo.** Two ways to get them:
-
-1. **(Easiest, if you have local access to the main repo.)** Symlink:
-   ```bash
-   ln -s /path/to/neuro-benchmark/data/neurostore/Y_brain_maps.npy             data/neurostore/
-   ln -s /path/to/neuro-benchmark/data/neurostore/corpus_metadata_enriched.csv data/neurostore/
-   ln -s /path/to/neuro-benchmark/data/neurostore/coordinates_clean.csv        data/neurostore/
-   mkdir -p results/neurostore_design/tags results/neurostore_design/tags_abstract
-   ln -s /path/to/neuro-benchmark/results/neurostore_design/rewritten_abstracts.csv         results/neurostore_design/
-   ln -s /path/to/neuro-benchmark/results/neurostore_design/tags/parsed_tags.csv            results/neurostore_design/tags/
-   ln -s /path/to/neuro-benchmark/results/neurostore_design/tags_abstract/parsed_tags.csv   results/neurostore_design/tags_abstract/
-   ```
-2. **(If you don't have the main repo.)** Run the data-prep pipeline yourself
-   from the [main `neuro-benchmark` repo](https://github.com/arnaumarin/neuro-llm-fmri):
-   - `scripts/08_download_neurostore.py` — pulls 82 k studies from NeuroStore API (~30 min)
-   - `scripts/09_download_introductions.py` — pulls full-text intros from PMC OA (~2 hrs)
-   - `scripts/10b_prepare_neurostore_maps.py` — builds `Y_brain_maps.npy` (~1 hr)
-   - `scripts/10_design_rewrite_neurostore.py` — design-only rewrites via Anthropic Haiku (~30 min, ~$80 API)
-   - `scripts/12_extract_tags_neurostore.py` — tag extraction via Haiku (~30 min, ~$80 API)
-   - `scripts/12_extract_tags_neurostore.py --use-abstract` — tag extraction on raw abstracts (~30 min, ~$80 API)
-
-> A future release will host the data tarball on Zenodo with a DOI for
-> reviewer convenience. For now option 1 is the recommended path.
-
-### Step 1 — train all the external baselines
+| 1a | `src/download_neurostore.py` | ~30 min | `data/neurostore/{corpus_metadata.csv, coordinates.csv, raw_studies.jsonl}` |
+| 1b | `src/download_pmc_introductions.py` | ~2 hrs | `data/neurostore/corpus_metadata_enriched.csv` (+ `data/neurostore/introductions/`) |
+| 1c | `src/build_brain_activation_maps.py` | ~1 hr | `data/neurostore/{coordinates_clean.csv, Y_brain_maps.npy (3.5 GB), study_pmids.txt}` |
 
 ```bash
-uv run python src/01_train_external_baselines.py
+uv run python src/download_neurostore.py
+uv run python src/download_pmc_introductions.py
+uv run python src/build_brain_activation_maps.py
 ```
 
-Trains: **Mean-map** (trivial floor), **Neurosynth** (χ² meta-analysis,
-abstract + design), **NeuroQuery (pretrained)** (their published model on
-both inputs), **NeuroQuery (retrained from scratch)** (TF-IDF + SVD
-smoothing + voxel-wise RidgeCV; abstract + design), **Text2Brain**
-(SciBERT + their pretrained checkpoint; abstract + design), **GCLDA**
-(joint topic model via NiMARE; abstract + design), **LLM tags (abstract)**
-(Ridge on abstract-extracted tags).
+### Stage 2 — LLM rewrite + tag extraction (~1 hr, ~$160)
 
-Subset flags:
+> Needs `ANTHROPIC_API_KEY`. Copy `.env.example` to `.env` and paste your key.
+
+| Step | Script | Wall time | Cost | Output |
+|---|---|---|---|---|
+| 2a | `src/rewrite_abstracts_design_only.py` | ~30 min | ~$80 | `results/neurostore_design/rewritten_abstracts.csv` |
+| 2b | `src/extract_llm_tags.py` | ~30 min | ~$80 | `results/neurostore_design/tags/parsed_tags.csv` |
+| 2b' | `src/extract_llm_tags.py --use-abstract` | ~30 min | ~$80 | `results/neurostore_design/tags_abstract/parsed_tags.csv` (only if you want the `llm_tags_abstract` baseline in Panel A) |
 
 ```bash
-uv run python src/01_train_external_baselines.py --only neurosynth neurosynth_design
-uv run python src/01_train_external_baselines.py --skip neuroquery_abstract neuroquery_design gclda gclda_design
+cp .env.example .env  # fill in ANTHROPIC_API_KEY
+uv run python src/rewrite_abstracts_design_only.py
+uv run python src/extract_llm_tags.py
+uv run python src/extract_llm_tags.py --use-abstract  # optional
 ```
 
-External-model setup notes:
+### Stage 3 — train all baselines (~17-30 hrs)
 
-- **NeuroQuery (pretrained)** auto-downloads via the `neuroquery` package
-  on first run.
-- **Text2Brain** needs a manual one-time setup: clone
-  `https://github.com/ngohgia/text2brain` to `external/text2brain_repo/`,
-  download the pretrained checkpoint and SciBERT weights into
-  `external/text2brain/`. Script will print the exact missing paths.
-- **GCLDA** requires `nimare` (already in `pyproject.toml`).
-
-Output: appended to `results/neurostore_design/predictions/eval_results.json`.
-
-### Step 2 — train the LLM-tag headline model + TF-IDF controls
+| Step | Script | Wall time | GPU | Output keys (in eval_results.json) |
+|---|---|---|---|---|
+| 3a | `src/train_external_baselines.py` | ~3-5 hrs | optional | mean_map, neurosynth(_design), neuroquery_(scratch_)abstract/design, text2brain_(abstract/design), gclda(_design), llm_tags_abstract |
+| 3b | `src/train_llm_tag_models.py --merge` | ~10-20 min | optional | tfidf_original, tfidf_design, design_only_ridge, **design_only_enet** ← headline |
+| 3c | `src/train_neurocontext.py` (×2 for both inputs) | ~12-24 hrs | **required** (≥16 GB VRAM) | neurocontext, neurocontext_design |
+| 3d | `src/compute_sparsity_sweep.py` | ~30-90 min | optional | (writes to `results/neurostore_design/sparsity_v2/`) |
 
 ```bash
-uv run python src/02_train_llm_tag_models.py --merge
+uv run python src/train_external_baselines.py
+uv run python src/train_llm_tag_models.py --merge
+uv run python src/train_neurocontext.py                  # abstract input
+uv run python src/train_neurocontext.py --use-rewrite    # design-only input
+uv run python src/compute_sparsity_sweep.py
 ```
 
-Trains: **TF-IDF (original abstract)**, **TF-IDF (design-only)**, **LLM
-tags (design, Ridge)**, **LLM tags (design, Elastic-Net)** ← headline.
-
-The `--merge` flag merges into the existing eval JSON instead of
-overwriting (so it keeps results from step 1).
-
-### Step 3 — train NeuroConText (the strongest neural baseline)
+### Stage 4 — render the figure from your freshly-trained outputs
 
 ```bash
-uv run python src/03_train_neurocontext.py                 # abstract input
-uv run python src/03_train_neurocontext.py --use-rewrite   # design-only input
-```
-
-Auto-clones https://github.com/ghayem/NeuroConText, fetches Mistral-7B
-via `transformers` (gated — needs a HuggingFace token with access to
-`mistralai/Mistral-7B-v0.1`), trains the contrastive + reconstruction
-heads for 50 epochs.
-
-### Step 4 — compute the parameter-efficiency sweep (Panel C)
-
-```bash
-uv run python src/04_compute_sparsity_sweep.py
-```
-
-For each of LLM tags / TF-IDF (design) / Neurosynth: build feature
-matrix → rank features by greedy multi-task OMP on PCA-reduced Y_train →
-refit Ridge at k ∈ {1, 3, 10, 30, 100, 300, 1000, all} → record per-study r.
-
-Output: `results/neurostore_design/sparsity_v2/{cache/, sweep_results.csv, sweep_per_study_r.npz}`.
-
-### Step 5 — render the figure from your freshly-trained outputs
-
-```bash
-uv run python src/05_render_figure.py --from-results
+uv run python src/render_figure.py --from-results
 ```
 
 `--from-results` is a shortcut that points the script at the
-`results/neurostore_design/...` paths produced by steps 1-4 instead of
-the bundled `precomputed/`.
+`results/neurostore_design/...` paths produced by Stage 3 instead of the
+bundled `precomputed/`.
+
+---
+
+## Skipping stages
+
+The stages are independent if you have the inputs they need. Common
+shortcuts:
+
+- **Just want the figure?** Skip everything, run `src/render_figure.py`
+  (uses bundled `precomputed/`).
+- **Have the data but no API budget?** Skip Stage 2, instead symlink
+  `results/neurostore_design/rewritten_abstracts.csv` and
+  `results/neurostore_design/tags/parsed_tags.csv` from somewhere
+  (e.g. the main `neuro-benchmark` repo). Then run Stage 3 + 4.
+- **Skip NeuroConText (the slow one)?** Drop step 3c. The figure still
+  renders; the two NeuroConText bars just won't appear. Total Stage 3
+  drops to ~5 hrs CPU.
+- **Need the data but don't want to scrape NeuroStore yourself?** A
+  future release will host the input tarball on Zenodo with a DOI. For
+  now you can symlink from the main `neuro-benchmark` repo (see
+  [`data/README.md`](data/README.md)).
+
+---
+
+## External-model setup notes
+
+- **NeuroQuery (pretrained):** auto-downloads via the `neuroquery` Python
+  package on first run.
+- **Text2Brain:** needs a manual one-time setup. Clone
+  `https://github.com/ngohgia/text2brain` to `external/text2brain_repo/`
+  and download the pretrained checkpoint + SciBERT weights into
+  `external/text2brain/`. The training script will print exact missing
+  paths if anything is absent.
+- **NeuroConText:** auto-clones https://github.com/ghayem/NeuroConText
+  on first run. Mistral-7B is fetched via `transformers` — needs a
+  HuggingFace token with access to gated `mistralai/Mistral-7B-v0.1`.
+- **DiFuMo atlas (Text2Brain + NeuroConText):** auto-fetched by `nilearn`.
+- **GCLDA:** uses `nimare` (already in `pyproject.toml`).
 
 ---
 
 ## Verifying you reproduced the headline numbers
 
-After running steps 1-4, your `results/neurostore_design/predictions/eval_results.json`
+After running stages 1-3, your `results/neurostore_design/predictions/eval_results.json`
 should match these values within rounding (small numerical jitter is
-expected from the multi-task Elastic-Net's cross-validation seed):
+expected from the multi-task Elastic-Net's cross-validation seed and the
+NeuroConText random init):
 
 | Method | Pearson r |
 |---|---|
@@ -271,8 +240,8 @@ expected from the multi-task Elastic-Net's cross-validation seed):
 | TF-IDF (design) | 0.030 |
 
 The rendered `baselines_3panel.png` should be visually indistinguishable
-from `precomputed/`-based output (and md5-identical when run on the same
-machine and matplotlib version).
+from the precomputed-based output (and md5-identical when run on the
+same matplotlib version).
 
 ---
 

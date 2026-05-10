@@ -36,11 +36,11 @@ Drop a builder ``build_X_<name>(pmids, pmid_to_text, tag_df)`` returning
 
 Run
 ---
-    uv run python scripts/37_grouped_bars_feature_budget.py
-    uv run python scripts/37_grouped_bars_feature_budget.py --force
-    uv run python scripts/37_grouped_bars_feature_budget.py --models llm_tags neurosynth
-    uv run python scripts/37_grouped_bars_feature_budget.py --budgets 1 5 25 100 500
-    uv run python scripts/37_grouped_bars_feature_budget.py --skip-figure
+    uv run python src/compute_sparsity_sweep.py
+    uv run python src/compute_sparsity_sweep.py --force
+    uv run python src/compute_sparsity_sweep.py --models llm_tags neurosynth
+    uv run python src/compute_sparsity_sweep.py --budgets 1 5 25 100 500
+    uv run python src/compute_sparsity_sweep.py --skip-figure
 
 Outputs (results/neurostore_design/sparsity_v2/)
 ------------------------------------------------
