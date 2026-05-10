@@ -1,21 +1,27 @@
 """
-Render the methods-comparison bar plot (Figure 1 for EMNLP).
+3-panel baseline comparison figure (publication-quality).
 
-Reads `eval_results.json` (precomputed by default; or your own re-trained version)
-and renders four flavours of the same bar chart:
+Panel (a) Input: Abstract        — bar chart, mean voxel-wise Pearson r
+Panel (b) Input: Study Design    — bar chart, LLM tags (E-Net) highlighted
+Panel (c) Parameter efficiency   — log-scale, LLM tags sweep + single-point methods
 
-  fig2_model_comparison.{png,pdf}            — all baselines, abstract + design grouped
-  fig2_model_comparison_abstract.{png,pdf}   — abstract-input baselines only
-  fig2_model_comparison_design.{png,pdf}     — design-only baselines only
-  figure2_prediction_accuracy.{png,pdf}      — single-panel Pearson r view
+Reads:
+  precomputed/eval_results.json                      (default; or your own via --eval-json)
+  precomputed/sparsity_v2/cache/llm_tags_eval.json   (Panel C sweep)
+  precomputed/sparsity_v2/sweep_per_study_r.npz      (Panel C bootstrap CIs)
+
+Output:
+  results/figures/baselines_3panel.{png,pdf}
 
 Run:
-    # Uses bundled precomputed JSON (instant; no retraining)
+    # Uses bundled precomputed inputs (instant; no retraining)
     python src/04_plot_bar.py
 
     # Render from a JSON you produced yourself by re-running 01-03:
-    python src/04_plot_bar.py --eval-json results/predictions/eval_results.json
+    python src/04_plot_bar.py --eval-json results/neurostore_design/predictions/eval_results.json
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -26,455 +32,300 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import seaborn as sns
 
 warnings.filterwarnings("ignore")
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_EVAL_JSON = ROOT / "precomputed" / "eval_results.json"
-FIG_DIR = ROOT / "results" / "figures"
+ROOT      = Path(__file__).resolve().parent.parent
+EVAL_JSON = ROOT / "precomputed" / "eval_results.json"
+SP_CACHE  = ROOT / "precomputed" / "sparsity_v2" / "cache"
+PER_STUDY = ROOT / "precomputed" / "sparsity_v2" / "sweep_per_study_r.npz"
+FIG_DIR   = ROOT / "results" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-plt.rcParams.update({
-    "figure.dpi": 150, "savefig.dpi": 400, "savefig.bbox": "tight",
-    "savefig.pad_inches": 0.15,
-    "font.family": "sans-serif",
-    "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"],
-    "font.size": 13, "font.weight": "medium",
-    "axes.titlesize": 16, "axes.titleweight": "bold",
-    "axes.labelsize": 14, "axes.labelweight": "bold",
-    "xtick.labelsize": 12, "ytick.labelsize": 12,
-    "legend.fontsize": 12, "legend.title_fontsize": 13,
-    "figure.titlesize": 18, "figure.titleweight": "bold",
-    "figure.facecolor": "white", "savefig.facecolor": "white",
-    "axes.spines.top": False, "axes.spines.right": False,
-    "axes.linewidth": 1.2, "axes.edgecolor": "#222",
-    "xtick.major.width": 1.0, "ytick.major.width": 1.0,
-    "xtick.color": "#222", "ytick.color": "#222",
-    "text.color": "#111",
-    "pdf.fonttype": 42, "ps.fonttype": 42,
-})
-sns.set_theme(style="whitegrid", font_scale=1.15, rc={
-    "axes.spines.top": False, "axes.spines.right": False,
-    "axes.edgecolor": "#222", "axes.linewidth": 1.2,
-    "grid.color": "#CCC", "grid.linewidth": 0.7,
-})
-
-
-def save_fig(fig, name):
-    out_png = FIG_DIR / f"{name}.png"
-    out_pdf = FIG_DIR / f"{name}.pdf"
-    fig.savefig(out_png, dpi=300)
-    fig.savefig(out_pdf)
-    plt.close(fig)
-    print(f"  Saved: {out_png}")
-    print(f"  Saved: {out_pdf}")
-
-
-# ── Color and label maps ──────────────────────────────────────────────────────
-
-_FAMILY_COLORS = {  # (warm — input contains results, cool — design only)
-    "neurocontext":  ("#FB8C00", "#039BE5"),
-    "text2brain":    ("#E53935", "#43A047"),
-    "llmtags":       ("#8D6E63", "#00ACC1"),
-    "neurosynth":    ("#F4511E", "#1E88E5"),
-    "neuroquery":    ("#FB8C00", "#00ACC1"),
-    "tfidf":         ("#8D6E63", "#78909C"),
-}
-_GCLDA_COLOR     = "#43A047"
-_MEANMAP_COLOR   = "#9E9E9E"
-_HEADLINE_COLOR  = "#FFB300"
-_HEADLINE_KEY    = "design_only_enet"
-
-_FAMILY_OF = {
-    "neurocontext":         "neurocontext",
-    "neurocontext_design":  "neurocontext",
-    "text2brain_abstract":  "text2brain",
-    "text2brain_design":    "text2brain",
-    "llm_tags_abstract":    "llmtags",
-    "design_only_ridge":    "llmtags",
-    "design_only_enet":     "llmtags",
-    "neurosynth":           "neurosynth",
-    "neurosynth_design":    "neurosynth",
-    "neuroquery_abstract":  "neuroquery",
-    "neuroquery_design":    "neuroquery",
-    "neuroquery_scratch_abstract": "neuroquery",
-    "neuroquery_scratch_design":   "neuroquery",
-    "tfidf_original":       "tfidf",
-    "tfidf_design":         "tfidf",
+# ─────────────────────────────────────────────────────────────────────────────
+# Color palette — perceptually distinct, semantically tied to method family.
+# Warm gold for the "hero" method (LLM tags), cool blues for analytical
+# regression methods, teal for neural baselines, near-black for the
+# transformer-context method, orange for term-frequency, violet for the
+# probabilistic topic model, neutral gray for the no-input floor.
+# ─────────────────────────────────────────────────────────────────────────────
+COLOR = {
+    "llm_enet":     "#FFB300",   # vivid amber — hero, design E-Net
+    "llm_ridge":    "#FFD54F",   # bright pale amber — Ridge variants
+    "nq_scratch":   "#2962FF",   # saturated blue — refit-from-scratch NQ
+    "text2brain":   "#00BFA5",   # vivid teal-green
+    "neurocontext": "#7B1FA2",   # bright violet
+    "neurosynth":   "#FF6F00",   # deep vivid orange
+    "gclda":        "#C2185B",   # rich crimson-pink
+    "mean_map":     "#B0BEC5",   # light cool gray (neutral floor)
 }
 
-_MODEL_LABELS_2L = {
-    "mean_map":             ("Mean-map",        "(baseline)"),
-    "neurosynth":           ("Neurosynth",      "(abstract)"),
-    "neurosynth_design":    ("Neurosynth",      "(design only)"),
-    "neuroquery_abstract":  ("NeuroQuery",      "(abstract, pretrained)"),
-    "neuroquery_design":    ("NeuroQuery",      "(design only, pretrained)"),
-    "neuroquery_scratch_abstract": ("NeuroQuery", "(abstract, retrained)"),
-    "neuroquery_scratch_design":   ("NeuroQuery", "(design only, retrained)"),
-    "text2brain_abstract":  ("Text2Brain",      "(abstract)"),
-    "text2brain_design":    ("Text2Brain",      "(design only)"),
-    "gclda":                ("GCLDA",           "(abstract)"),
-    "gclda_design":         ("GCLDA",           "(design only)"),
-    "tfidf_original":       ("TF-IDF",          "(abstract)"),
-    "tfidf_design":         ("TF-IDF",          "(design only)"),
-    "llm_tags_abstract":    ("LLM tags",        "(abstract)"),
-    "design_only_ridge":    ("LLM tags Ridge",  "(design only)"),
-    "design_only_enet":     ("LLM tags E-Net",  "(design only)"),
-    "neurocontext":         ("NeuroConText",    "(abstract)"),
-    "neurocontext_design":  ("NeuroConText",    "(design only)"),
-}
-
-_DEFAULT_GROUP1_KEYS = [  # input contains results
-    "neurocontext", "text2brain_abstract", "llm_tags_abstract",
-    "neurosynth", "neuroquery_scratch_abstract", "tfidf_original", "gclda",
-]
-_DEFAULT_GROUP2_KEYS = [  # design only (mean-map folded in)
-    "design_only_enet", "neurocontext_design", "text2brain_design",
-    "neurosynth_design", "design_only_ridge", "mean_map", "gclda_design",
-    "tfidf_design", "neuroquery_scratch_design",
+PANEL_A = [
+    ("neuroquery_scratch_abstract", "NQ-scratch (abstract)", COLOR["nq_scratch"],   False),
+    ("neurocontext",                "NeuroConText",          COLOR["neurocontext"], False),
+    ("text2brain_abstract",         "Text2Brain (abstract)", COLOR["text2brain"],   False),
+    ("llm_tags_abstract",           "LLM tags (abstract)",   COLOR["llm_ridge"],    False),
+    ("neurosynth",                  "Neurosynth",            COLOR["neurosynth"],   False),
+    ("mean_map",                    "Mean-map",              COLOR["mean_map"],     False),
+    ("gclda",                       "GCLDA",                 COLOR["gclda"],        False),
 ]
 
+PANEL_B = [
+    ("design_only_enet",          "LLM tags (design, E-Net)", COLOR["llm_enet"],     True),
+    ("neurocontext_design",       "NeuroConText (design)",    COLOR["neurocontext"], False),
+    ("text2brain_design",         "Text2Brain (design)",      COLOR["text2brain"],   False),
+    ("neurosynth_design",         "Neurosynth (design)",      COLOR["neurosynth"],   False),
+    ("design_only_ridge",         "LLM tags (design, Ridge)", COLOR["llm_ridge"],    False),
+    ("mean_map",                  "Mean-map",                 COLOR["mean_map"],     False),
+    ("neuroquery_scratch_design", "NQ-scratch (design)",      COLOR["nq_scratch"],   False),
+    ("gclda_design",              "GCLDA (design)",           COLOR["gclda"],        False),
+]
 
-def _bar_color(key, group):
-    if key == _HEADLINE_KEY:
-        return _HEADLINE_COLOR
-    if key == "mean_map":
-        return _MEANMAP_COLOR
-    if key == "gclda":
-        return _GCLDA_COLOR
-    fam = _FAMILY_OF.get(key)
-    if fam is None:
-        return "#888888"
-    warm, cool = _FAMILY_COLORS[fam]
-    return warm if group == "g1" else cool
+LLM_KS = [1, 3, 10, 30, 100, 177]
 
+# (eval-key, label, k, color, marker, marker-size)
+SINGLE_POINTS = [
+    ("gclda_design",        "GCLDA  (k = 100)",          100,  COLOR["gclda"],        "P", 12),
+    ("text2brain_design",   "Text2Brain  (k = 768)",     768,  COLOR["text2brain"],   "X", 13),
+    ("neurocontext_design", "NeuroConText  (k = 768)",   768,  COLOR["neurocontext"], "*", 17),
+    ("neurosynth_design",   "Neurosynth  (k = 3,228)",   3228, COLOR["neurosynth"],   "^", 12),
+]
 
-def _hanley_se_auc(auc, n):
-    if not auc or auc <= 0 or auc >= 1 or not n:
-        return 0.0
-    return float(np.sqrt(auc * (1.0 - auc) / n))
-
-
-def _two_line_label(key):
-    line1, _ = _MODEL_LABELS_2L.get(key, (key, ""))
-    return line1
-
-
-def _bracket(ax, x_lo, x_hi, label, color, y_top, y_bot):
-    rng = y_top - y_bot
-    arrow_y = y_bot + rng * 0.80
-    text_y  = y_bot + rng * 0.87
-    ax.annotate("", xy=(x_lo - 0.45, arrow_y), xytext=(x_hi + 0.45, arrow_y),
-                 arrowprops=dict(arrowstyle="-", color=color, lw=2.2),
-                 annotation_clip=False)
-    for x_end in (x_lo - 0.45, x_hi + 0.45):
-        ax.plot([x_end, x_end], [arrow_y, arrow_y - rng * 0.025],
-                 color=color, lw=2.2, clip_on=False)
-    ax.text((x_lo + x_hi) / 2, text_y, label,
-             ha="center", va="bottom",
-             fontsize=14, fontweight="bold", color=color, clip_on=False)
+N_BOOT     = 1000
+BOOT_SEED  = 42
+BOOT_ALPHA = 0.05
 
 
-def _render_model_comparison(data, candidate_keys, title, filename,
-                              group1_keys=None, group2_keys=None):
-    """Two-panel grouped bar chart: Pearson r (left) + AUC (right)."""
-    if group1_keys is None:
-        group1_keys = [k for k in _DEFAULT_GROUP1_KEYS if k in candidate_keys]
-    if group2_keys is None:
-        group2_keys = [k for k in _DEFAULT_GROUP2_KEYS if k in candidate_keys]
-
-    def _present(keys):
-        out = []
-        for k in keys:
-            if k in data and isinstance(data[k], dict) and "mean_r" in data[k]:
-                out.append((k, data[k]))
-        return sorted(out, key=lambda kv: kv[1]["mean_r"], reverse=True)
-
-    g1 = _present(group1_keys)
-    g2 = _present(group2_keys)
-
-    if not g1 and not g2:
-        print(f"  [{filename}] No models to plot")
-        return
-
-    STEP = 1.40
-    GAP  = 1.6
-    xs, group_tags, items = [], [], []
-    cursor = 0.0
-    g1_xs = []
-    for k, v in g1:
-        xs.append(cursor); g1_xs.append(cursor)
-        items.append((k, v)); group_tags.append("g1")
-        cursor += STEP
-    g2_xs = []
-    if g2:
-        if g1: cursor += GAP
-        for k, v in g2:
-            xs.append(cursor); g2_xs.append(cursor)
-            items.append((k, v)); group_tags.append("g2")
-            cursor += STEP
-
-    keys     = [k for k, _ in items]
-    mean_rs  = np.array([v["mean_r"]    for _, v in items])
-    se_rs    = np.array([v.get("se_r", 0.0) for _, v in items])
-    aucs     = np.array([v["mean_auc"]  for _, v in items])
-    n_tests  = np.array([v.get("n_test", 0) for _, v in items])
-    se_aucs  = np.array([_hanley_se_auc(a, n) for a, n in zip(aucs, n_tests)])
-    colors   = [_bar_color(k, g) for k, g in zip(keys, group_tags)]
-    labs     = [_two_line_label(k) for k in keys]
-    edgecols = ["black" if k == _HEADLINE_KEY else "white" for k in keys]
-    edgew    = [2.2     if k == _HEADLINE_KEY else 1.1     for k in keys]
-
-    n_total = len(items)
-    fig_w = max(16.0, 1.15 * n_total + 4.0)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(fig_w, 7.8),
-                                    gridspec_kw={"wspace": 0.18})
-    xs = np.array(xs)
-
-    if g1_xs:
-        ax1.axvspan(min(g1_xs) - 0.55, max(g1_xs) + 0.55,
-                     color="#FFE0B2", alpha=0.45, zorder=0)
-        ax2.axvspan(min(g1_xs) - 0.55, max(g1_xs) + 0.55,
-                     color="#FFE0B2", alpha=0.45, zorder=0)
-    if g2_xs:
-        ax1.axvspan(min(g2_xs) - 0.55, max(g2_xs) + 0.55,
-                     color="#BBDEFB", alpha=0.45, zorder=0)
-        ax2.axvspan(min(g2_xs) - 0.55, max(g2_xs) + 0.55,
-                     color="#BBDEFB", alpha=0.45, zorder=0)
-
-    y1_top = max(mean_rs + se_rs) * 1.55
-    y2_top = 0.80
-
-    ax1.bar(xs, mean_rs, yerr=se_rs, color=colors, edgecolor=edgecols,
-            linewidth=edgew, capsize=5, width=0.80, zorder=2,
-            error_kw={"ecolor": "#111", "elinewidth": 1.4, "capthick": 1.4})
-    for x, mr, se in zip(xs, mean_rs, se_rs):
-        ax1.text(x, mr + se + 0.004, f"{mr:.3f}",
-                 ha="center", fontsize=12, fontweight="bold", color="#111")
-    ax1.set_xticks(xs)
-    ax1.set_xticklabels(labs, rotation=30, ha="right",
-                         fontsize=12, fontweight="bold", color="#111")
-    ax1.set_ylabel("Voxel-wise Pearson $r$",
-                    fontweight="bold", fontsize=15, color="#111")
-    ax1.set_title("(a) Prediction accuracy",
-                   fontweight="bold", pad=14, fontsize=16, loc="left", color="#111")
-    ax1.set_ylim(0, y1_top)
-    ax1.grid(axis="y", alpha=0.35, lw=0.8)
-    ax1.set_axisbelow(True)
-    ax1.tick_params(axis="y", labelsize=12)
-
-    ax2.bar(xs, aucs, yerr=se_aucs, color=colors, edgecolor=edgecols,
-            linewidth=edgew, capsize=5, width=0.80, zorder=2,
-            error_kw={"ecolor": "#111", "elinewidth": 1.4, "capthick": 1.4})
-    for x, a, se in zip(xs, aucs, se_aucs):
-        ax2.text(x, a + se + 0.005, f"{a:.3f}",
-                 ha="center", fontsize=12, fontweight="bold", color="#111")
-    ax2.axhline(0.5, color="#555", ls=":", lw=1.4)
-    x_left = xs.min() - 0.5
-    ax2.text(x_left - 0.20, 0.5, "chance",
-              ha="right", va="center", fontsize=11, color="#333",
-              fontstyle="italic", fontweight="bold", clip_on=False)
-    ax2.set_xticks(xs)
-    ax2.set_xticklabels(labs, rotation=30, ha="right",
-                         fontsize=12, fontweight="bold", color="#111")
-    ax2.set_ylabel("ROC-AUC", fontweight="bold", fontsize=15, color="#111")
-    ax2.set_title("(b) Classification accuracy",
-                   fontweight="bold", pad=14, fontsize=16, loc="left", color="#111")
-    ax2.set_ylim(0.45, y2_top)
-    ax2.grid(axis="y", alpha=0.35, lw=0.8)
-    ax2.set_axisbelow(True)
-    ax2.tick_params(axis="y", labelsize=12)
-
-    if g1_xs:
-        _bracket(ax1, min(g1_xs), max(g1_xs),
-                  "Input: Abstract", "#BF360C", y1_top, 0.0)
-        _bracket(ax2, min(g1_xs), max(g1_xs),
-                  "Input: Abstract", "#BF360C", y2_top, 0.45)
-    if g2_xs:
-        _bracket(ax1, min(g2_xs), max(g2_xs),
-                  "Input: Study Design", "#0D47A1", y1_top, 0.0)
-        _bracket(ax2, min(g2_xs), max(g2_xs),
-                  "Input: Study Design", "#0D47A1", y2_top, 0.45)
-
-    unique_n = sorted({int(n) for n in n_tests if n})
-    if unique_n:
-        suffix = f" (N = {unique_n[-1]:,} test studies, year ≥ 2020)"
-    else:
-        suffix = ""
-    fig.suptitle(f"{title}{suffix}",
-                  fontsize=19, fontweight="bold", y=1.04, color="#0B0B0B")
-    fig.tight_layout()
-    save_fig(fig, filename)
+def bootstrap_ci(r):
+    r = np.asarray(r, dtype=np.float64)
+    if len(r) == 0:
+        return 0.0, 0.0
+    rng = np.random.default_rng(BOOT_SEED)
+    idx = rng.integers(0, len(r), size=(N_BOOT, len(r)))
+    means = r[idx].mean(axis=1)
+    return (float(np.percentile(means, 100 * BOOT_ALPHA / 2)),
+            float(np.percentile(means, 100 * (1 - BOOT_ALPHA / 2))))
 
 
-def _render_single_metric(data, candidate_keys, title, filename, which,
-                            group1_keys=None, group2_keys=None):
-    """Single-panel version. `which` ∈ {'r', 'auc'}."""
-    if which not in ("r", "auc"):
-        raise ValueError(f"which must be 'r' or 'auc', got {which!r}")
+def load_llm_curve(per_study):
+    cache = json.loads((SP_CACHE / "llm_tags_eval.json").read_text())
+    out = {"k": [], "mean_r": [], "ci_lo": [], "ci_hi": []}
+    for k in LLM_KS:
+        rec = cache.get(str(k))
+        if rec is None:
+            continue
+        mean_r = float(rec["mean_r"])
+        rs = rec.get("r_values")
+        if rs:
+            lo, hi = bootstrap_ci(np.asarray(rs, dtype=np.float64))
+        elif f"llm_tags__k{k}" in per_study.files:
+            lo, hi = bootstrap_ci(per_study[f"llm_tags__k{k}"])
+        else:
+            se = float(rec.get("se_r", 0.0))
+            lo, hi = mean_r - 1.96 * se, mean_r + 1.96 * se
+        out["k"].append(k); out["mean_r"].append(mean_r)
+        out["ci_lo"].append(lo); out["ci_hi"].append(hi)
+    return out
 
-    if group1_keys is None:
-        group1_keys = [k for k in _DEFAULT_GROUP1_KEYS if k in candidate_keys]
-    if group2_keys is None:
-        group2_keys = [k for k in _DEFAULT_GROUP2_KEYS if k in candidate_keys]
 
-    def _present(keys):
-        out = [(k, data[k]) for k in keys
-               if k in data and isinstance(data[k], dict) and "mean_r" in data[k]]
-        return sorted(out, key=lambda kv: kv[1]["mean_r"], reverse=True)
+def make_bar_panel(ax, ev, panel_spec, title):
+    """Sort by mean_r desc; bar chart with value labels above each bar."""
+    rows = []
+    for key, label, color, is_star in panel_spec:
+        v = ev.get(key)
+        if not isinstance(v, dict) or "mean_r" not in v:
+            continue
+        rows.append({
+            "key":   key, "label": label, "color": color,
+            "mean":  float(v["mean_r"]),
+            "se":    float(v.get("se_r", 0.0)),
+            "star":  is_star,
+        })
+    rows.sort(key=lambda r: -r["mean"])
 
-    g1 = _present(group1_keys)
-    g2 = _present(group2_keys)
-    if not g1 and not g2:
-        print(f"  [{filename}] No models to plot")
-        return
+    n = len(rows)
+    # Slight gap to the right of the highlighted bar so it visually pops out
+    # from the rest of the cluster.
+    xs = np.arange(n, dtype=float)
+    star_idx = next((i for i, r in enumerate(rows) if r["star"]), None)
+    if star_idx is not None:
+        xs[star_idx + 1:] += 0.22
 
-    STEP = 1.40
-    GAP  = 1.6
-    xs, group_tags, items = [], [], []
-    cursor = 0.0
-    g1_xs = []
-    for k, v in g1:
-        xs.append(cursor); g1_xs.append(cursor)
-        items.append((k, v)); group_tags.append("g1"); cursor += STEP
-    g2_xs = []
-    if g2:
-        if g1: cursor += GAP
-        for k, v in g2:
-            xs.append(cursor); g2_xs.append(cursor)
-            items.append((k, v)); group_tags.append("g2"); cursor += STEP
+    means = [r["mean"]  for r in rows]
+    ses   = [r["se"]    for r in rows]
+    cols  = [r["color"] for r in rows]
+    edges = ["#5b4500" if r["star"] else "white" for r in rows]
+    lws   = [2.6        if r["star"] else 1.0    for r in rows]
 
-    keys     = [k for k, _ in items]
-    mean_rs  = np.array([v["mean_r"]    for _, v in items])
-    se_rs    = np.array([v.get("se_r", 0.0) for _, v in items])
-    aucs     = np.array([v["mean_auc"]  for _, v in items])
-    n_tests  = np.array([v.get("n_test", 0) for _, v in items])
-    se_aucs  = np.array([_hanley_se_auc(a, n) for a, n in zip(aucs, n_tests)])
-    colors   = [_bar_color(k, g) for k, g in zip(keys, group_tags)]
-    labs     = [_two_line_label(k) for k in keys]
-    edgecols = ["black" if k == _HEADLINE_KEY else "white" for k in keys]
-    edgew    = [2.2     if k == _HEADLINE_KEY else 1.1     for k in keys]
+    ax.bar(xs, means, yerr=ses, color=cols, edgecolor=edges, linewidth=lws,
+           capsize=3.5, width=0.84,
+           error_kw={"elinewidth": 1.0, "ecolor": "#444"})
 
-    n_total = len(items)
-    fig_w = max(11.0, 1.15 * n_total + 4.0)
-    fig, ax = plt.subplots(figsize=(fig_w, 7.8))
-    xs = np.array(xs)
+    for x, r in zip(xs, rows):
+        weight = "bold" if r["star"] else "semibold"
+        size   = 11.5  if r["star"] else 10.5
+        ax.text(x, r["mean"] + r["se"] + 0.0030,
+                 f"{r['mean']:.3f}",
+                 ha="center", va="bottom", fontsize=size, fontweight=weight,
+                 color="#1f1f1f")
 
-    if g1_xs:
-        ax.axvspan(min(g1_xs) - 0.55, max(g1_xs) + 0.55,
-                    color="#FFE0B2", alpha=0.45, zorder=0)
-    if g2_xs:
-        ax.axvspan(min(g2_xs) - 0.55, max(g2_xs) + 0.55,
-                    color="#BBDEFB", alpha=0.45, zorder=0)
-
-    if which == "r":
-        values = mean_rs; errors = se_rs
-        y_top  = max(mean_rs + se_rs) * 1.55
-        y_bot  = 0.0
-        ylabel = "Voxel-wise Pearson $r$"
-        title_ax = "Prediction accuracy"
-    else:
-        values = aucs;   errors = se_aucs
-        y_top  = 0.90
-        y_bot  = 0.45
-        ylabel = "ROC-AUC"
-        title_ax = "Classification accuracy"
-
-    ax.bar(xs, values, yerr=errors, color=colors, edgecolor=edgecols,
-            linewidth=edgew, capsize=5, width=0.80, zorder=2,
-            error_kw={"ecolor": "#111", "elinewidth": 1.4, "capthick": 1.4})
-    for x, val, err in zip(xs, values, errors):
-        ax.text(x, val + err + (0.004 if which == "r" else 0.005),
-                f"{val:.3f}", ha="center", fontsize=12, fontweight="bold",
-                color="#111")
-    if which == "auc":
-        ax.axhline(0.5, color="#555", ls=":", lw=1.4)
-        x_left = xs.min() - 0.5
-        ax.text(x_left - 0.20, 0.5, "chance",
-                 ha="right", va="center", fontsize=11, color="#333",
-                 fontstyle="italic", fontweight="bold", clip_on=False)
     ax.set_xticks(xs)
-    ax.set_xticklabels(labs, rotation=30, ha="right",
-                        fontsize=12, fontweight="bold", color="#111")
-    ax.set_ylabel(ylabel, fontweight="bold", fontsize=15, color="#111")
-    ax.set_title(title_ax, fontweight="bold", pad=14,
-                  fontsize=16, loc="left", color="#111")
-    ax.set_ylim(y_bot, y_top)
-    ax.grid(axis="y", alpha=0.35, lw=0.8); ax.set_axisbelow(True)
-    ax.tick_params(axis="y", labelsize=12)
+    ax.set_xticklabels([r["label"] for r in rows], rotation=28, ha="right",
+                        rotation_mode="anchor", fontsize=11.0)
+    ax.set_ylabel("Mean voxel-wise Pearson r", fontsize=12)
+    ax.set_title(title, fontweight="bold", pad=11, loc="left", fontsize=13.5)
+    ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
+    ax.set_axisbelow(True)
+    ax.tick_params(axis="y", labelsize=10.5)
 
-    if g1_xs:
-        _bracket(ax, min(g1_xs), max(g1_xs),
-                  "Input: Abstract", "#BF360C", y_top, y_bot)
-    if g2_xs:
-        _bracket(ax, min(g2_xs), max(g2_xs),
-                  "Input: Study Design", "#0D47A1", y_top, y_bot)
 
-    unique_n = sorted({int(n) for n in n_tests if n})
-    suffix = f" (N = {unique_n[-1]:,} test studies, year ≥ 2020)" if unique_n else ""
-    fig.suptitle(f"{title}{suffix}",
-                  fontsize=19, fontweight="bold", y=1.04, color="#0B0B0B")
-    fig.tight_layout()
-    save_fig(fig, filename)
+def make_paramefficiency_panel(ax, ev, per_study):
+    llm = load_llm_curve(per_study)
+    x  = np.asarray(llm["k"], dtype=float)
+    y  = np.asarray(llm["mean_r"], dtype=float)
+    lo = np.asarray(llm["ci_lo"], dtype=float)
+    hi = np.asarray(llm["ci_hi"], dtype=float)
+
+    ax.fill_between(x, lo, hi, color=COLOR["llm_enet"], alpha=0.18,
+                     linewidth=0, zorder=3)
+    ax.plot(x, y, color=COLOR["llm_enet"], linewidth=2.4, marker="o",
+             markersize=9, markerfacecolor=COLOR["llm_enet"],
+             markeredgecolor="white", markeredgewidth=1.3,
+             label="LLM tags, E-Net  (k = 1 → 177)", zorder=6)
+
+    for key, label, k, color, marker, ms in SINGLE_POINTS:
+        v = ev.get(key)
+        if not isinstance(v, dict) or "mean_r" not in v:
+            continue
+        mean_r = float(v["mean_r"])
+        rs = v.get("r_values")
+        if rs:
+            ci_lo, ci_hi = bootstrap_ci(np.asarray(rs, dtype=np.float64))
+        else:
+            se = float(v.get("se_r", 0.0))
+            ci_lo, ci_hi = mean_r - 1.96 * se, mean_r + 1.96 * se
+        ax.errorbar(k, mean_r,
+                     yerr=[[mean_r - ci_lo], [ci_hi - mean_r]],
+                     fmt=marker, color=color, markersize=ms,
+                     markerfacecolor=color, markeredgecolor="white",
+                     markeredgewidth=1.2, elinewidth=1.0, capsize=3,
+                     ecolor=color, label=label, zorder=6)
+
+    mm = ev.get("mean_map")
+    if isinstance(mm, dict) and "mean_r" in mm:
+        ax.axhline(float(mm["mean_r"]), color=COLOR["mean_map"],
+                   linewidth=1.4, linestyle=(0, (5, 4)), alpha=0.85,
+                   zorder=2, label="Mean-map  (no learned input)")
+
+    ax.set_xscale("log")
+    ax.set_xlim(0.7, 6.5e3)
+    ax.set_xlabel("Number of input features  (log scale)", fontsize=12)
+    ax.set_ylabel("Mean voxel-wise Pearson r", fontsize=12)
+    ax.set_title("(c)  Parameter efficiency", fontweight="bold",
+                 pad=11, loc="left", fontsize=13.5)
+    ax.grid(axis="y", linestyle=":", alpha=0.45, zorder=0)
+    ax.grid(axis="x", which="both", linestyle=":", alpha=0.25, zorder=0)
+    ax.set_axisbelow(True)
+    ax.tick_params(labelsize=10.5)
+
+    leg = ax.legend(
+        loc="upper left", bbox_to_anchor=(0.012, 0.985),
+        title="Method  (input features k)",
+        title_fontsize=11,
+        frameon=True, fancybox=False, edgecolor="#cfcfcf",
+        framealpha=0.95, borderpad=0.8,
+        handlelength=1.8, borderaxespad=0.0, fontsize=10.5, ncol=1,
+    )
+    leg.get_title().set_fontweight("bold")
+    leg.get_title().set_color("#222")
+    leg.get_frame().set_linewidth(0.7)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--eval-json", default=str(DEFAULT_EVAL_JSON),
+    parser.add_argument("--eval-json", default=str(EVAL_JSON),
                         help="Path to eval_results.json (default: bundled precomputed).")
+    parser.add_argument("--split-year", type=int, default=2020,
+                        help="Subtitle text (also looks up split-suffixed sparsity dir when != 2020).")
+    parser.add_argument("--out-suffix", type=str, default="",
+                        help="Append to figure filename (e.g. '_split2024').")
     args = parser.parse_args()
 
     eval_path = Path(args.eval_json)
     if not eval_path.exists():
         raise FileNotFoundError(f"eval json not found: {eval_path}")
 
-    print(f"Reading: {eval_path}")
-    data = json.loads(eval_path.read_text())
-    n_models = sum(1 for v in data.values() if isinstance(v, dict) and "mean_r" in v)
-    print(f"  {n_models} model entries\n")
+    global SP_CACHE, PER_STUDY
+    if args.split_year != 2020:
+        sp_dir    = SP_CACHE.parent.parent / f"sparsity_v2_split{args.split_year}"
+        SP_CACHE  = sp_dir / "cache"
+        PER_STUDY = sp_dir / "sweep_per_study_r.npz"
+        if not args.out_suffix:
+            args.out_suffix = f"_split{args.split_year}"
 
-    order_full = [
-        "mean_map",
-        "tfidf_original", "tfidf_design",
-        "neurosynth", "neurosynth_design",
-        "neuroquery_scratch_abstract", "neuroquery_scratch_design",
-        "text2brain_abstract", "text2brain_design",
-        "gclda", "gclda_design",
-        "llm_tags_abstract",
-        "design_only_ridge", "design_only_enet",
-        "neurocontext", "neurocontext_design",
-    ]
-    order_abstract = [
-        "mean_map", "tfidf_original", "neurosynth",
-        "neuroquery_scratch_abstract", "text2brain_abstract",
-        "gclda", "llm_tags_abstract", "neurocontext",
-    ]
-    order_design = [
-        "mean_map", "tfidf_design", "neurosynth_design",
-        "neuroquery_scratch_design", "text2brain_design",
-        "design_only_ridge", "design_only_enet",
-        "neurocontext_design", "gclda_design",
-    ]
+    print("=" * 70)
+    print(f"BASELINES 3-PANEL FIGURE  (split {args.split_year})")
+    print(f"  EVAL_JSON: {eval_path}")
+    print(f"  SP_CACHE:  {SP_CACHE}")
+    print("=" * 70)
 
-    _render_model_comparison(
-        data, order_full,
-        "Predicting Brain Activation: Benchmarking Baselines on NeuroStore",
-        "fig2_model_comparison")
-    _render_model_comparison(
-        data, order_abstract,
-        "Brain Activation Prediction from Abstracts",
-        "fig2_model_comparison_abstract")
-    _render_model_comparison(
-        data, order_design,
-        "Brain Activation Prediction from Study-Design Text",
-        "fig2_model_comparison_design")
-    _render_single_metric(
-        data, order_full,
-        "Voxel-wise Prediction Accuracy across Baselines",
-        "figure2_prediction_accuracy", which="r")
+    ev = json.loads(eval_path.read_text())
+    per_study = np.load(PER_STUDY) if PER_STUDY.exists() else type("E", (), {"files": []})()
 
-    print(f"\nFigures written to {FIG_DIR}/")
+    from collections import Counter
+    keys_for_n = [k for k, *_ in PANEL_A] + [k for k, *_ in PANEL_B]
+    ns = [int(ev[k]["n_test"]) for k in keys_for_n
+          if isinstance(ev.get(k), dict) and "n_test" in ev[k]]
+    primary_n = Counter(ns).most_common(1)[0][0] if ns else None
+    subtitle_n = f"n = {primary_n:,}" if primary_n else "n = ?"
+
+    plt.rcParams.update({
+        "figure.dpi":       150,
+        "savefig.dpi":      300,
+        "savefig.bbox":     "tight",
+        "font.family":      "DejaVu Sans",
+        "font.size":        10.5,
+        "axes.titlesize":   12.0,
+        "axes.labelsize":   11.0,
+        "xtick.labelsize":  9.5,
+        "ytick.labelsize":  9.5,
+        "legend.fontsize":  8.8,
+        "figure.facecolor": "white",
+        "axes.spines.top":   False,
+        "axes.spines.right": False,
+        "axes.linewidth":    1.0,
+    })
+
+    fig = plt.figure(figsize=(20.0, 7.0))
+    gs = fig.add_gridspec(1, 3, width_ratios=[0.95, 1.05, 1.85], wspace=0.28)
+    axA = fig.add_subplot(gs[0, 0])
+    axB = fig.add_subplot(gs[0, 1])
+    axC = fig.add_subplot(gs[0, 2])
+
+    fig.suptitle("Voxel-wise Prediction Accuracy across Baselines",
+                 fontsize=19, fontweight="bold", y=0.985, color="#0f0f0f")
+    fig.text(0.5, 0.915,
+             f"Test set: year ≥ {args.split_year}   •   {subtitle_n} studies",
+             ha="center", fontsize=14, fontweight="bold", color="#333")
+
+    make_bar_panel(axA, ev, PANEL_A, "(a)  Input — Abstract")
+    make_bar_panel(axB, ev, PANEL_B, "(b)  Input — Study Design")
+    make_paramefficiency_panel(axC, ev, per_study)
+
+    axA.set_ylim(0.0, 0.118)
+    axB.set_ylim(0.0, 0.118)
+    axC.set_ylim(0.0, 0.095)
+
+    fig.tight_layout(rect=(0, 0, 1, 0.84))
+    fig.subplots_adjust(top=0.82)
+
+    out_png = FIG_DIR / f"baselines_3panel{args.out_suffix}.png"
+    out_pdf = FIG_DIR / f"baselines_3panel{args.out_suffix}.pdf"
+    fig.savefig(out_png)
+    fig.savefig(out_pdf)
+    plt.close(fig)
+    print(f"\n  saved {out_png}")
+    print(f"  saved {out_pdf}")
 
 
 if __name__ == "__main__":

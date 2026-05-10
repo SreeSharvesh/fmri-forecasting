@@ -1,6 +1,6 @@
 # neuro-fig1-reproducer
 
-Minimal, self-contained reproducer for the **EMNLP methods-comparison bar plot**
+Minimal, self-contained reproducer for the **EMNLP 3-panel baseline figure**
 (LLM-tag-based brain-activation prediction vs. TF-IDF / NeuroQuery / Neurosynth /
 Text2Brain / NeuroConText / GCLDA, on the NeuroStore corpus, year ≥ 2020 test split).
 
@@ -13,20 +13,18 @@ cd neuro-fig1-reproducer
 # Install deps with uv (or use pip + venv if you prefer)
 uv sync
 
-# Render the bar plot using the precomputed eval JSON
+# Render the 3-panel figure using the precomputed eval JSON + sparsity sweep
 uv run python src/04_plot_bar.py
 ```
 
-Outputs in `results/figures/`:
+Output in `results/figures/`:
 
 ```
-fig2_model_comparison.{png,pdf}            ← main bar (all baselines, abstract + design grouped)
-fig2_model_comparison_abstract.{png,pdf}   ← abstract-input only
-fig2_model_comparison_design.{png,pdf}     ← design-only only
-figure2_prediction_accuracy.{png,pdf}      ← single-panel Pearson r view
+baselines_3panel.{png,pdf}    ← Panel (a) Abstract-input bars  •  (b) Design-input bars  •  (c) Parameter efficiency
 ```
 
-That's it for the figure. **Total time: ~5 seconds.**
+The output is **byte-for-byte identical** to `figures/baselines_3panel.png` in the
+main `neuro-benchmark` repo (verified via md5sum). **Total time: ~5 seconds.**
 
 ## Repo layout
 
@@ -43,14 +41,17 @@ neuro-fig1-reproducer/
 │   └── neuroquery/neuroquery_model/
 │       └── mask_img.nii.gz          ← MNI152 4 mm brain mask
 ├── precomputed/
-│   └── eval_results.json            ← all 25 model entries (mean_r, AUC, n_test)
+│   ├── eval_results.json            ← all 25 model entries (mean_r, SE, AUC, n_test, per-study r_values for bootstrap CI)
+│   └── sparsity_v2/
+│       ├── cache/llm_tags_eval.json ← Panel C: LLM-tag sweep at k = 1, 3, 10, 30, 100, 177
+│       └── sweep_per_study_r.npz    ← Panel C: per-study r values for bootstrap CI bands
 ├── src/
 │   ├── 01_train_baselines.py        ← Mean-map, Neurosynth ×2, NeuroQuery ×4, Text2Brain ×2, GCLDA ×2, llm_tags_abstract
 │   ├── 02_train_llm_tags.py         ← TF-IDF ×2 + design_only_ridge + design_only_enet
 │   ├── 03_train_neurocontext.py     ← NeuroConText (Mistral-7B + contrastive); --use-rewrite for design version
-│   └── 04_plot_bar.py               ← Renders the bar plot from eval_results.json
+│   └── 04_plot_bar.py               ← Renders the 3-panel figure from eval_results.json + sparsity sweep
 └── results/
-    └── figures/                     ← bar plot output
+    └── figures/                     ← figure output
 ```
 
 ## Retraining everything from scratch
@@ -74,6 +75,12 @@ uv run python src/04_plot_bar.py \
     --eval-json results/neurostore_design/predictions/eval_results.json
 ```
 
+> **Panel C (parameter efficiency)** also needs the LLM-tag sparsity sweep
+> (`sparsity_v2/cache/llm_tags_eval.json` + `sweep_per_study_r.npz`).
+> The bundled `precomputed/sparsity_v2/` is what the figure script reads by
+> default. To regenerate the sweep yourself, see `scripts/15_sparsity_curves.py`
+> in the main `neuro-benchmark` repo.
+
 All three training scripts merge their results into the same shared file:
 
 ```
@@ -96,21 +103,28 @@ uv run python src/01_train_baselines.py --only neurosynth neurosynth_design text
 uv run python src/01_train_baselines.py --skip neuroquery_abstract neuroquery_design gclda gclda_design
 ```
 
-## What the bar plot shows
+## What the figure shows
 
 Every baseline maps a study's text → predicted voxel-wise brain activation
 (28,542 voxels in MNI152 4 mm space). Evaluation:
 
 - **N test = 7,567 – 9,790** studies with year ≥ 2020 (varies per baseline by
-  what text was available).
+  what text was available; subtitle shows the most-common N).
 - **Pearson r** = mean per-study voxel-wise correlation between predicted and
   CBMA-smoothed actual map.
-- **AUC** = mean per-study ROC-AUC at the 50th-percentile activation threshold.
 
-Bars are split into two groups by whether the input text contains study results
-(orange — `Input: Abstract`) or has been rewritten as design-only (blue —
-`Input: Study Design`). The headline result is **`design_only_enet`** (LLM tags
-+ Multi-task Elastic-Net), highlighted in gold.
+Three panels:
+
+- **(a) Input — Abstract** — bar chart, 7 baselines that read full PubMed
+  abstracts (which contain study results, brain-region mentions, p-values, etc.).
+- **(b) Input — Study Design** — bar chart, 8 baselines that read design-only
+  rewrites (results stripped). The hero result is **LLM tags (design, E-Net)** —
+  gold bar with dark border, slight gap to the right to make it pop.
+- **(c) Parameter efficiency** — log-x scatter. The amber line is the LLM-tag
+  E-Net sweep (k = 1 → 177 features) with bootstrap-95% CI band; the four
+  marker-only points are the strongest design-input neural / TF / topic
+  baselines plotted at their feature counts (k = 100, 768, 768, 3,228). Dashed
+  gray line is the Mean-map floor.
 
 ## License
 
@@ -121,7 +135,11 @@ Inherits from upstream `neuro-benchmark` (MIT).
 This repo is a stripped-down view of [`neuro-benchmark`](https://github.com/arnaumarin/neuro-llm-fmri).
 The full project includes 50+ scripts for ablations, compositional generalization,
 causal-experiment validation, temporal-scaling, etc. This reproducer keeps only
-what's needed for the methods-comparison bar plot.
+what's needed for the 3-panel baseline figure.
+
+The plotting code is lifted verbatim from `scripts/56_baselines_3panel_figure.py`
+in the main repo, with paths repointed to `precomputed/`. Output verified
+byte-for-byte identical via `md5sum`.
 
 For the autoresearch tag-discovery loop, see `autoresearch_wholebrain/` in the
 main repo.
