@@ -1,0 +1,29 @@
+[project]
+name = "neuro-fig1-reproducer"
+version = "0.1.0"
+description = "Minimal reproducer for the EMNLP methods-comparison bar plot (LLM tags vs TF-IDF / NeuroQuery / Neurosynth / Text2Brain / NeuroConText / GCLDA)."
+requires-python = ">=3.10"
+dependencies = [
+    # Core scientific stack
+    "numpy>=2.0",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "scikit-learn>=1.7",
+    # Plotting
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+    # Neuroimaging (mask + masker + atlas)
+    "nibabel>=5.0",
+    "nilearn>=0.13",
+    # Voxel-wise ridge (faster than sklearn for 28k voxels)
+    "himalaya>=0.4",
+    # Baselines
+    "neuroquery>=1.1",      # 03_train_baselines: pretrained NeuroQuery model
+    "nimare>=0.15",         # 03_train_baselines: GCLDA
+    # Text encoders for Text2Brain (SciBERT) and NeuroConText (Mistral-7B)
+    "torch>=2.0",
+    "transformers>=4.30",
+    # Misc
+    "tqdm>=4.60",
+    "requests>=2.30",
+]

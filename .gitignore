@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+*.npy
+*.pkl
+*.h5
+*.pth
+
+# Outputs (keep folders, ignore contents)
+results/figures/*
+!results/figures/.gitkeep
+results/neurostore_design/
+
+# Don't commit big data — see data/README.md for download instructions
+data/neurostore/Y_brain_maps.npy
+data/neurostore/coordinates_clean.csv
+data/neurostore/corpus_metadata_enriched.csv
+data/neurostore/coordinates.csv
+data/neurostore/corpus_metadata.csv
+data/neurostore/study_maps/
+external/

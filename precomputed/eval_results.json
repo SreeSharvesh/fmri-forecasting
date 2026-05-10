@@ -1,0 +1,227 @@
+{
+  "mean_map": {
+    "label": "Mean-map",
+    "mean_r": 0.06561789512382808,
+    "se_r": 0.000863107650526566,
+    "median_r": 0.051422337877869616,
+    "mean_auc": 0.5902129789664914,
+    "n_test": 7567
+  },
+  "tfidf_original": {
+    "label": "TF-IDF (original abstract)",
+    "n_train": 13115,
+    "n_test": 9790,
+    "mean_r": 0.04222238445148216,
+    "se_r": 0.0005388270970385032,
+    "median_r": 0.03315879036588213,
+    "p25_r": 0.007388136214296982,
+    "p75_r": 0.06497921663166942,
+    "mean_auc": 0.5526948725119694,
+    "n_features": 7500
+  },
+  "tfidf_design": {
+    "label": "TF-IDF (design-only)",
+    "n_train": 13115,
+    "n_test": 9790,
+    "mean_r": 0.030280865570651273,
+    "se_r": 0.000539126365046649,
+    "median_r": 0.019454463000302506,
+    "p25_r": -0.004381899918973903,
+    "p75_r": 0.05161028613010386,
+    "mean_auc": 0.5299439438346517,
+    "n_features": 7500
+  },
+  "design_only_ridge": {
+    "label": "Design-only LLM (Ridge)",
+    "n_train": 13115,
+    "n_test": 9790,
+    "mean_r": 0.06767884606349499,
+    "se_r": 0.0008255205249610492,
+    "median_r": 0.04715653384117854,
+    "p25_r": 0.010288990517922935,
+    "p75_r": 0.10306048153491594,
+    "mean_auc": 0.5834747582405884,
+    "n_features": 177
+  },
+  "design_only_enet": {
+    "label": "Design-only LLM (ElasticNet)",
+    "n_train": 13115,
+    "n_test": 9790,
+    "mean_r": 0.07766869169090979,
+    "se_r": 0.000887276036784311,
+    "median_r": 0.056835288584067584,
+    "p25_r": 0.015197689445459548,
+    "p75_r": 0.11966430403021411,
+    "mean_auc": 0.6019041991271649,
+    "n_features": 177
+  },
+  "split_year": 2020,
+  "n_features": 177,
+  "n_studies_total": 22906,
+  "timestamp": "2026-04-16T17:38:36.008117",
+  "updated": "2026-05-02T00:47:39.973540",
+  "neurosynth": {
+    "label": "Neurosynth",
+    "mean_r": 0.07557800003666515,
+    "se_r": 0.0009166244208857822,
+    "median_r": 0.05940743221482118,
+    "mean_auc": 0.6015730544079945,
+    "n_test": 7567
+  },
+  "neuroquery_abstract": {
+    "label": "NeuroQuery (abstract)",
+    "mean_r": 0.07282808520709952,
+    "se_r": 0.0010630111271895484,
+    "median_r": 0.054718691920104,
+    "mean_auc": 0.5965998341821923,
+    "n_test": 7567
+  },
+  "neuroquery_design": {
+    "label": "NeuroQuery (study design)",
+    "mean_r": 0.01222539076251041,
+    "se_r": 0.0008919701278312352,
+    "median_r": -0.0019056949065345166,
+    "mean_auc": 0.5111400784849197,
+    "n_test": 7567
+  },
+  "llm_tags_abstract": {
+    "label": "LLM tags (abstract)",
+    "mean_r": 0.08895318627385401,
+    "se_r": 0.0012207503271249344,
+    "median_r": 0.0584472713838904,
+    "mean_auc": 0.6092016962466136,
+    "n_test": 7555
+  },
+  "text2brain_abstract": {
+    "label": "Text2Brain (abstract)",
+    "mean_r": 0.09653560278638636,
+    "se_r": 0.001125028173175941,
+    "median_r": 0.07223585786661407,
+    "mean_auc": 0.6509156563411377,
+    "n_test": 7567
+  },
+  "text2brain_design": {
+    "label": "Text2Brain (study design)",
+    "mean_r": 0.07147438909516272,
+    "se_r": 0.0009382630368764885,
+    "median_r": 0.05500392184556844,
+    "mean_auc": 0.6130571279775558,
+    "n_test": 7567
+  },
+  "gclda": {
+    "label": "GCLDA",
+    "mean_r": 0.04349544286010575,
+    "se_r": 0.0007342462223955935,
+    "median_r": 0.036894026742178815,
+    "mean_auc": 0.6126122171077772,
+    "n_test": 7567
+  },
+  "neurocontext": {
+    "label": "NeuroConText",
+    "mean_r": 0.10211026605599616,
+    "se_r": 0.0012709048859106528,
+    "median_r": 0.07384406432331436,
+    "mean_auc": 0.6290956151742949,
+    "n_test": 7567,
+    "input": "abstract"
+  },
+  "design_only_ridge_3pass": {
+    "label": "LLM tags 3-pass (Ridge)",
+    "mean_r": 0.067614826331477,
+    "se_r": 0.0008234746140413564,
+    "median_r": 0.04697348395600115,
+    "mean_auc": 0.583649231614646,
+    "n_test": 9868
+  },
+  "design_only_enet_3pass": {
+    "label": "LLM tags 3-pass (Elastic-Net)",
+    "mean_r": 0.07751177062592438,
+    "se_r": 0.0008838162872558421,
+    "median_r": 0.05617684448344073,
+    "mean_auc": 0.6018078507581133,
+    "n_test": 9868
+  },
+  "design_only_mlp": {
+    "mean_r": 0.07573831167236107,
+    "se_r": 0.000894414972665333,
+    "median_r": 0.053249677000496716,
+    "mean_auc": 0.5997757956426187,
+    "n_test": 9790,
+    "label": "LLM tags (study design) \u2014 MLP",
+    "n_train": 9516
+  },
+  "design_only_ridge_v03": {
+    "label": "LLM tags v0.3 (Ridge)",
+    "mean_r": 0.0607048784565885,
+    "se_r": 0.0007713312830998641,
+    "median_r": 0.041390598570508697,
+    "mean_auc": 0.5730994540393344,
+    "n_test": 9790
+  },
+  "design_only_enet_v03": {
+    "label": "LLM tags v0.3 (Elastic-Net)",
+    "mean_r": 0.07569579478631223,
+    "se_r": 0.0008769240144082928,
+    "median_r": 0.05565196814184482,
+    "mean_auc": 0.5989084754130102,
+    "n_test": 9790
+  },
+  "design_only_ridge_v02_dedup": {
+    "label": "LLM tags v0.2 (Ridge, deduped)",
+    "mean_r": 0.06767884606349499,
+    "se_r": 0.0008255205249610492,
+    "median_r": 0.04715653384117854,
+    "mean_auc": 0.5834747582405884,
+    "n_test": 9790
+  },
+  "design_only_enet_v02_dedup": {
+    "label": "LLM tags v0.2 (Elastic-Net, deduped)",
+    "mean_r": 0.07774755042895734,
+    "se_r": 0.0008875310716380849,
+    "median_r": 0.056599140990045996,
+    "mean_auc": 0.601876500967898,
+    "n_test": 9790
+  },
+  "neurosynth_design": {
+    "label": "Neurosynth (study design)",
+    "mean_r": 0.07066297809327192,
+    "se_r": 0.0008720618183124111,
+    "median_r": 0.056866533808618634,
+    "mean_auc": 0.595059051889164,
+    "n_test": 7567
+  },
+  "neurocontext_design": {
+    "label": "NeuroConText",
+    "mean_r": 0.0774810300646088,
+    "se_r": 0.0010050016389134043,
+    "median_r": 0.05784645337355494,
+    "mean_auc": 0.6031116573145003,
+    "n_test": 7567,
+    "input": "rewrite"
+  },
+  "neuroquery_scratch_abstract": {
+    "label": "NeuroQuery from scratch (abstract)",
+    "mean_r": 0.1079042402585735,
+    "se_r": 0.0012312756319267397,
+    "median_r": 0.07863962260226852,
+    "mean_auc": 0.6374528018393758,
+    "n_test": 7567
+  },
+  "neuroquery_scratch_design": {
+    "label": "NeuroQuery from scratch (study design)",
+    "mean_r": 0.06015074134122105,
+    "se_r": 0.0009509433946081322,
+    "median_r": 0.036021405088423344,
+    "mean_auc": 0.5866241717675662,
+    "n_test": 7567
+  },
+  "gclda_design": {
+    "label": "GCLDA (study design)",
+    "mean_r": 0.041825299877494775,
+    "se_r": 0.0008013056441467395,
+    "median_r": 0.03079790309110393,
+    "mean_auc": 0.5941468819960071,
+    "n_test": 7567
+  },
+  "__note__": "Per-study r_values arrays stripped to keep file small. Re-run 01-03 to regenerate with full distributions."
+}
